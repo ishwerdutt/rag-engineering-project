@@ -1186,13 +1186,210 @@ These limitations must remain visible in our project documentation.
 - [x] Dataset splits identified
 - [x] Evaluation runner designed and implemented
 - [x] Deterministic sample rankings prepared
-- [ ] Evaluation runner tests executed and verified
+- [x] Evaluation runner tests executed and verified (20/20 tests passing via `./venv/bin/pytest -v`)
 - [ ] Full-text relevance-label audit completed
 - [ ] Final Module 1 Git commit
 
 ---
 
-# 14. What Comes Next — Module 2: Naive RAG Baseline
+# 14. Debugging & Python Packaging Lessons (Session Deep Dive)
+
+While building and running the Module 1 test suite, we hit a few classic Python bugs and packaging gotchas. Understanding **why** each one happened makes you much faster at debugging real-world Python projects.
+
+## 14.1 Type Hints Are NOT Runtime Defaults (`reciprocal_rank`)
+
+### What failed
+
+`test_reciprocal_rank` called `reciprocal_rank` with only two arguments:
+
+```python
+reciprocal_rank({"b"}, ["a", "b", "c"])
+```
+
+And Python raised:
+
+```text
+TypeError: reciprocal_rank() missing 1 required positional argument: 'k'
+```
+
+### The trap: `k: int | None` vs. `k: int | None = None`
+
+When fixing that error, a very common mistake is changing the signature to:
+
+```python
+# Still REQUIRED at runtime!
+def reciprocal_rank(
+    relevant: set[str],
+    ranked: list[str],
+    k: int | None,
+) -> float:
+    if k <= 0:  # Also crashes with TypeError when k is None!
+        return 0.0
+```
+
+Why does this still fail?
+
+Under the hood, Python separates **type annotations** from **runtime parameter binding**:
+
+- `: int | None` is stored only in `func.__annotations__`. Python's interpreter does **not** enforce it or infer a default value from it. It only tells static type checkers (like mypy/Pyright) and human readers: *"the caller is allowed to pass `None` here."*
+- `= None` is stored in `func.__defaults__`. That is what actually tells Python: *"if the caller omits `k`, bind `k` to `None`."*
+
+### Step-by-step execution trace
+
+```python
+def reciprocal_rank(
+    relevant: set[str],
+    ranked: list[str],
+    k: int | None = None,
+) -> float:
+    if k is not None:
+        _validate_k(k)
+        ranked = ranked[:k]
+
+    for rank, doc_id in enumerate(ranked, start=1):
+        if doc_id in relevant:
+            return 1.0 / rank
+
+    return 0.0
+```
+
+1. **Caller omits `k`:** Python sees `k` has default `None` in `__defaults__`, so `k = None`.
+2. **`if k is not None:`** skips validation and slicing, avoiding `None <= 0` (which raises `TypeError: '<=' not supported between instances of 'NoneType' and 'int'` in Python 3).
+3. **Caller passes `k=3`:** `k is not None` is `True`, so `_validate_k(3)` runs and `ranked` is sliced to `ranked[:3]`.
+4. **Caller passes `k=0` or `k=-1`:** `_validate_k(k)` raises `ValueError("k must be a positive integer")`.
+5. **Bonus Python detail:** `ranked[:None]` is also valid Python — a slice stop of `None` means "all the way to the end," returning a shallow copy of the whole list. Doing `if k is not None:` explicitly is usually clearer to read.
+6. **Subtle bug `_validate_k` prevents:** In Python, `bool` is a subclass of `int` (`isinstance(True, int)` is `True`!). Checking `isinstance(k, bool)` first ensures someone cannot accidentally pass `k=True` as `k=1` or `k=False` as `k=0`.
+
+---
+
+## 14.2 Failing Loudly vs. Returning Defaults (`precision_at_k`)
+
+### What failed
+
+`test_precision_rejects_nonpositive_k` expected `precision_at_k({"a"}, ["a"], 0)` to raise `ValueError`, but the initial implementation returned `0.0`:
+
+```python
+# Initial version — silently hides caller mistakes
+if k <= 0:
+    return 0.0
+```
+
+### Why this distinction matters in engineering
+
+| Input condition | Example | Right behavior | Why |
+|---|---|---|---|
+| **Valid empty input** | `relevant = set()` in `recall_at_k` / `ndcg_at_k` | Return `0.0` | There is no division target; the query simply has no relevant docs. |
+| **Invalid argument / contract violation** | `k = 0`, `k = -1`, `k = False` | Raise `ValueError` | Asking for "top 0" or "top -5" is a programming bug. Silently returning `0.0` makes a broken retriever look indistinguishable from a retriever that found nothing. |
+
+**Side note — clean imports:** Early drafts of `src/rag_eval/metrics.py` also had top-level `print(...)` calls for manual testing. In Python, *every* top-level statement in a module executes the first time that module is imported (including when `pytest` imports it). Always put ad-hoc script code inside:
+
+```python
+if __name__ == "__main__":
+    # Only runs when executed directly, never on import
+    ...
+```
+
+---
+
+## 14.3 How Python & `pytest` Resolve Imports (`ModuleNotFoundError: No module named 'scripts'`)
+
+### What failed
+
+When we added [tests/test_evaluation_runner.py](tests/test_evaluation_runner.py), line 5 had:
+
+```python
+from scripts.run_evaluation import run_evaluation
+```
+
+Running `./venv/bin/pytest -v` crashed during test collection with:
+
+```text
+ModuleNotFoundError: No module named 'scripts'
+```
+
+Yet running `./venv/bin/python -m pytest -v` **passed all 20 tests**!
+
+### Why does that happen? (How `sys.path` works)
+
+When Python sees `from scripts.run_evaluation import run_evaluation`, it searches the directories listed in `sys.path` in order.
+
+Look at our project layout:
+
+```text
+rag-engineering-project/        <-- project root (.)
+├── pyproject.toml              <-- pythonpath config lives here
+├── scripts/
+│   └── run_evaluation.py       <-- lives under project root (.)
+├── src/
+│   └── rag_eval/
+│       └── metrics.py          <-- lives under src/
+└── tests/
+    └── test_evaluation_runner.py
+```
+
+Before our fix, `pyproject.toml` had:
+
+```toml
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+```
+
+So the two commands built **different** `sys.path` lists:
+
+```mermaid
+flowchart TD
+    A["import scripts.run_evaluation"] --> B{"How was pytest launched?"}
+    B -->|"pytest (direct CLI)"| C["sys.path includes src/ only (no project root '.')"]
+    C --> D["ModuleNotFoundError: No module named 'scripts'"]
+    B -->|"python -m pytest"| E["Python adds cwd ('.') to sys.path automatically"]
+    E --> F["Finds ./scripts/run_evaluation.py (PEP 420 namespace package)"]
+    B -->|"pytest with pythonpath = ['.', 'src']"| G["pytest adds both '.' and 'src' to sys.path"]
+    G --> H["Finds both scripts/ and src/rag_eval/"]
+```
+
+### Namespace packages vs. regular packages
+
+Notice `scripts/` has no `__init__.py` file:
+
+- **Regular package:** has an `__init__.py`. Every Python tool and IDE immediately recognizes it as importable.
+- **Namespace package (PEP 420, Python 3.3+):** has **no** `__init__.py`. Python 3 *can* still import it as long as its parent directory (`.`) is on `sys.path` — though some editors/type checkers (like Pylance/Pyright) may still show a warning unless `__init__.py` is added or the project root is configured as an extra search path.
+
+### Comparing the three ways to fix this
+
+| Approach | How | Pros | Cons |
+|---|---|---|---|
+| **1. Update `pyproject.toml`** *(what we did)* | `pythonpath = [".", "src"]` | One-line fix; plain `pytest` works immediately. | Tests still import from `scripts/`, which is normally for CLI entry points. |
+| **2. Run via `python -m pytest`** | `./venv/bin/python -m pytest -v` | No config change needed; good habit in general. | Easy to forget and run plain `pytest`. |
+| **3. Move reusable logic into `src/`** | Put runner logic in `src/rag_eval/runner.py`; keep `scripts/run_evaluation.py` as a thin CLI wrapper. | Cleanest production layout; no `scripts` imports in tests. | Slightly more refactoring upfront. |
+
+---
+
+## 14.4 Verification Snapshot (2026-12-19)
+
+After updating `pyproject.toml` to `pythonpath = [".", "src"]` and running:
+
+```bash
+./venv/bin/pytest -v
+```
+
+Result:
+
+- **20 passed in 0.06s**
+  - `tests/test_evaluation_runner.py`: 4 passed (report generation, unanswerable exclusion, split filtering, missing rankings detection)
+  - `tests/test_metrics.py`: 16 passed (recall, precision, fewer results than k, duplicate doc handling, reciprocal rank, MRR, NDCG, empty relevance, non-positive `k` parametrized across `[0, -1, -5]`, `evaluate_query`)
+
+## 14.5 Summary & Key Takeaways
+
+1. **Type hints are documentation, not defaults:** `k: int | None` still requires an argument at runtime — add `= None` to make it optional, and guard `None` before comparisons like `k <= 0`.
+2. **Validate aggressively, fail loudly:** Use exceptions (`ValueError`) for invalid inputs (`k <= 0`, `bool` passed as `int`), and reserve `0.0` for valid empty sets.
+3. **Keep imports side-effect free:** Wrap manual test `print()` statements in `if __name__ == "__main__":`.
+4. **Know what is on `sys.path`:** `ModuleNotFoundError` is usually a `sys.path` mismatch, not a missing file. Configure `[tool.pytest.ini_options].pythonpath` (or run `python -m pytest`) so pytest sees every import root.
+5. **Prefer `src/` for reusable code:** Long term, keep `scripts/` as thin CLI wrappers and move core logic into `src/` so tests only import from the installable package.
+
+---
+
+# 15. What Comes Next — Module 2: Naive RAG Baseline
 
 Now that we have a measurement foundation, we can build the actual RAG system.
 
@@ -1258,7 +1455,7 @@ For example, hybrid retrieval, reranking, query rewriting and GraphRAG should be
 
 ---
 
-# 15. Final Takeaways
+# 16. Final Takeaways
 
 Module 1 established the foundation for evaluating our RAG system.
 

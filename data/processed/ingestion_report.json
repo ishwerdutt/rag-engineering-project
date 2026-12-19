@@ -1,0 +1,40 @@
+{
+  "total_files": 4,
+  "successful_files": 4,
+  "failed_files": 0,
+  "documents": [
+    {
+      "document_id": "arxiv:2402.19473",
+      "filename": "2402.19473.pdf",
+      "pages": 22,
+      "characters": 141474,
+      "empty_pages": [],
+      "extraction_success_rate": 1.0
+    },
+    {
+      "document_id": "arxiv:2405.07437",
+      "filename": "2405.07437.pdf",
+      "pages": 21,
+      "characters": 65879,
+      "empty_pages": [],
+      "extraction_success_rate": 1.0
+    },
+    {
+      "document_id": "arxiv:2408.08067",
+      "filename": "2408.08067.pdf",
+      "pages": 27,
+      "characters": 87143,
+      "empty_pages": [],
+      "extraction_success_rate": 1.0
+    },
+    {
+      "document_id": "arxiv:2503.10677",
+      "filename": "2503.10677.pdf",
+      "pages": 54,
+      "characters": 239940,
+      "empty_pages": [],
+      "extraction_success_rate": 1.0
+    }
+  ],
+  "errors": []
+}
