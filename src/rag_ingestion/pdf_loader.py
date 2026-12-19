@@ -1,0 +1,1 @@
+"""open pdfs and extracts the text from them"""

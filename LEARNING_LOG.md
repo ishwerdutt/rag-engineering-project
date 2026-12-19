@@ -1280,3 +1280,6 @@ The most important lessons are:
 > Build a system, measure its behavior, identify its weaknesses, and improve it based on evidence—not assumptions.
 
 **End of Module 1 — Evaluation Foundation.**
+
+
+![alt text](image.png)
