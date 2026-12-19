@@ -1,0 +1,11 @@
+Metadata-Version: 2.2
+Name: research-intelligence-rag
+Version: 0.1.0
+Summary: Evaluation-first RAG engineering apprenticeship project
+Requires-Python: >=3.15.2
+Provides-Extra: dev
+Requires-Dist: pytest==8.3.5; extra == "dev"
+Requires-Dist: ruff==0.11.2; extra == "dev"
+Provides-Extra: api
+Requires-Dist: openai==1.76.0; extra == "api"
+Requires-Dist: python-dotenv==1.1.0; extra == "api"
