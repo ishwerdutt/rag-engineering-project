@@ -42,3 +42,21 @@ class DocumentRecord:
         
         successful_pages = self.total_pages - len(self.empty_pages)
         return successful_pages / self.total_pages
+    
+    
+    
+    
+### classes for chunks
+
+@dataclass 
+class ChunkRecord:
+    """Represents one chunk of text extracted from a pdf doc"""
+    
+    chunk_id:str
+    document_id: str
+    page_start: int
+    page_end: int
+    chunk_index: int
+    text: str
+    metadata: dict = field(default_factory=dict)  # optional metadata about the chunk
+    

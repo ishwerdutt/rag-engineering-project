@@ -1480,3 +1480,45 @@ The most important lessons are:
 
 
 ![alt text](image.png)
+
+
+
+
+## Module 2.3 — Document Chunking
+
+### Implementation
+- Implemented paragraph-aware chunking.
+- Added sentence-level splitting for oversized paragraphs.
+- Added word-level and character-level fallback splitting.
+- Implemented configurable overlap.
+- Added ChunkRecord with document and page metadata.
+- Added unit tests covering chunk boundaries, overlap,
+  oversized paragraphs, and metadata preservation.
+
+### Initial experiment
+Document: arxiv:2405.07437
+Pages: 21
+Chunks: 51
+Average chunk length: 1302.29 characters
+Minimum chunk length: 10 characters
+Maximum chunk length: 1997 characters
+
+### Observations
+- A standalone References heading was generated.
+- Bibliography entries can span multiple chunks.
+- PDF extraction contains line-break hyphenation.
+- Page headers may appear inside extracted content.
+- Current chunking is page-independent.
+
+### Deferred improvements
+- Repeated header/footer detection.
+- Hyphenation correction.
+- Section-aware metadata.
+- Bibliography-aware chunking.
+- Cross-page chunking.
+
+### Engineering decision
+Keep the current implementation as the Naive RAG
+baseline. Revisit ingestion improvements when
+evaluation results demonstrate a need.
+
