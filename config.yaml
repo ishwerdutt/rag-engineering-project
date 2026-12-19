@@ -1,0 +1,24 @@
+project:
+  name: research-intelligence-rag
+  corpus: arxiv-rag-evaluation-seed
+  corpus_unit: document_abstract
+  research_cutoff: "2026-12-19"
+  note: "Seed abstracts only; full PDFs are not yet downloaded in this environment."
+
+budget:
+  api_usd_total: 5.00
+  api_usd_module_1: 0.50
+  require_explicit_opt_in_for_judge_calls: true
+
+openai:
+  # Set OPENAI_MODEL in .env after checking model availability for your account.
+  model: "${OPENAI_MODEL}"
+  judge_model: "${OPENAI_JUDGE_MODEL}"
+  max_output_tokens: 300
+  max_calls_per_run: 10
+
+evaluation:
+  k_values: [1, 3, 5]
+  primary_retrieval_metric: "recall@3"
+  judge_sample_limit: 6
+  judge_temperature: 0
